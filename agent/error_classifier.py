@@ -1246,7 +1246,33 @@ def classify_api_error(
         if host:
             message = f"{message} (endpoint: {host})"
     base = {"status_code": status_code, "provider": provider, "model": model, "message": message}
-    return ClassifiedError(**{**base, **verdict})
+    result = ClassifiedError(**{**base, **verdict})
+    if result.reason is FailoverReason.context_overflow:
+        _attach_context_evidence(
+            result, message, status_code=status_code, requested_tokens=approx_tokens,
+        )
+    return result
+
+
+def _attach_context_evidence(
+    result: ClassifiedError, message: str, *, status_code: Optional[int], requested_tokens: int,
+) -> None:
+    """Attach the structured discovery record (RFC #174427 PR-A) to ``error_context``.
+
+    Additive only: the verdict, retry hints and recovery behaviour are unchanged.
+    """
+    try:
+        from agent.context_evidence import classify_provider_error
+        evidence = classify_provider_error(
+            message, status_code=status_code, requested_tokens=requested_tokens or None,
+        )
+        if evidence.is_overflow:
+            result.error_context = {
+                **result.error_context,
+                "context_evidence": evidence.to_dict(),
+            }
+    except Exception:  # pragma: no cover - evidence emission must never alter classification
+        logger.debug("context evidence attach failed", exc_info=True)
 
 
 def _shape_context(c: _Ctx, verdict: Verdict, *, hooked: bool) -> dict[str, Any]:

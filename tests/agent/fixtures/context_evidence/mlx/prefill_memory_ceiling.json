@@ -1,0 +1,16 @@
+{
+  "name": "mlx-serve: PrefillDoesNotFit is a memory ceiling, not context overflow",
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "PrefillDoesNotFit: prefill would require 120000 tokens, memory ceiling is 65536",
+      "type": "server_error"
+    }
+  },
+  "requested_tokens": 120000,
+  "expected": {
+    "evidence_type": "rejected_other",
+    "verdict": "memory_ceiling",
+    "limit": null
+  }
+}

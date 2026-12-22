@@ -1,0 +1,17 @@
+{
+  "name": "MiniMax: context window exceeds limit (excess only)",
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "context window exceeds limit (12345)",
+      "type": "invalid_request_error",
+      "code": 2013
+    }
+  },
+  "requested_tokens": 450000,
+  "expected": {
+    "evidence_type": "implied_overflow",
+    "verdict": "context_overflow",
+    "limit": 437655
+  }
+}

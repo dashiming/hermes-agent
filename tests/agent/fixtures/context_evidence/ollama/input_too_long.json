@@ -1,0 +1,13 @@
+{
+  "name": "Ollama: input length exceeds the context length (no number)",
+  "status": 400,
+  "body": {
+    "error": "the input length exceeds the context length"
+  },
+  "requested_tokens": 120000,
+  "expected": {
+    "evidence_type": "implied_overflow",
+    "verdict": "context_overflow",
+    "limit": 120000
+  }
+}

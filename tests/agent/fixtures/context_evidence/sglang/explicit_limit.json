@@ -1,0 +1,16 @@
+{
+  "name": "sglang: maximum allowed length (first-sentence-only wording from #173101)",
+  "status": 400,
+  "body": {
+    "object": "error",
+    "message": "Input length (294579 tokens) exceeds the maximum allowed length (294329 tokens).",
+    "type": "BadRequestError",
+    "code": 400
+  },
+  "requested_tokens": 294579,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 294329
+  }
+}

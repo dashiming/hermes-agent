@@ -1,0 +1,17 @@
+{
+  "name": "Gemini: model only supports up to N",
+  "status": 400,
+  "body": {
+    "error": {
+      "code": 400,
+      "message": "input token count is 32825 but model only supports up to 32768",
+      "status": "INVALID_ARGUMENT"
+    }
+  },
+  "requested_tokens": 32825,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 32768
+  }
+}

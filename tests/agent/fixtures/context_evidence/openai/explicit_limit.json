@@ -1,0 +1,18 @@
+{
+  "name": "OpenAI: maximum context length is quoted",
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "This model's maximum context length is 128000 tokens. However, you requested 131393 tokens (131393 in the messages, 0 in the completion).",
+      "type": "invalid_request_error",
+      "param": null,
+      "code": "context_length_exceeded"
+    }
+  },
+  "requested_tokens": 131393,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 128000
+  }
+}

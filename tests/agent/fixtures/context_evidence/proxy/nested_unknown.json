@@ -1,0 +1,16 @@
+{
+  "name": "Nested proxy opaque 400: must not write the ledger",
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "Bad Request: upstream request failed",
+      "type": "bad_request_error"
+    }
+  },
+  "requested_tokens": 100000,
+  "expected": {
+    "evidence_type": "rejected_other",
+    "verdict": "unknown",
+    "limit": null
+  }
+}

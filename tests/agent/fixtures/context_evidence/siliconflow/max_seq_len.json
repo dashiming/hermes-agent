@@ -1,0 +1,14 @@
+{
+  "name": "SiliconFlow code 20015: max_seq_len",
+  "status": 400,
+  "body": {
+    "code": 20015,
+    "message": "length of prompt_tokens (51353) must be less than max_seq_len (32768)"
+  },
+  "requested_tokens": 51353,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 32768
+  }
+}

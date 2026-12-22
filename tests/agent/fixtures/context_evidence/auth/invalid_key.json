@@ -1,0 +1,16 @@
+{
+  "name": "Auth refusal on 400",
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "Incorrect API key provided",
+      "type": "invalid_request_error"
+    }
+  },
+  "requested_tokens": 1000,
+  "expected": {
+    "evidence_type": "rejected_other",
+    "verdict": "auth",
+    "limit": null
+  }
+}

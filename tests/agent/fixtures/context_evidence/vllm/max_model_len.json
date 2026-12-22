@@ -1,0 +1,16 @@
+{
+  "name": "vLLM: max_model_len is quoted",
+  "status": 400,
+  "body": {
+    "object": "error",
+    "message": "The model's max_model_len is 65536; the request has 70000 tokens",
+    "type": "BadRequestError",
+    "code": 400
+  },
+  "requested_tokens": 70000,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 65536
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "vLLM: maximum context length is quoted",
+  "status": 400,
+  "body": {
+    "object": "error",
+    "message": "This model's maximum context length is 32768 tokens. However, you requested 40000 tokens (40000 in the messages, 0 in the completion).",
+    "type": "BadRequestError",
+    "code": 400
+  },
+  "requested_tokens": 40000,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 32768
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Anthropic: prompt is too long",
+  "status": 400,
+  "body": {
+    "type": "error",
+    "error": {
+      "type": "invalid_request_error",
+      "message": "prompt is too long: 210000 tokens > 200000 maximum"
+    }
+  },
+  "requested_tokens": 210000,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 200000
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "llama.cpp: exceed_context_size_error",
+  "status": 400,
+  "body": {
+    "error": {
+      "code": 400,
+      "message": "the request exceeds the available context size (8192 tokens), try increasing it",
+      "type": "exceed_context_size_error"
+    }
+  },
+  "requested_tokens": 9000,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 8192
+  }
+}

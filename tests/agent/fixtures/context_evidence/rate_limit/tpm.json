@@ -1,0 +1,16 @@
+{
+  "name": "Rate limit: tokens per minute (TPM)",
+  "status": 429,
+  "body": {
+    "error": {
+      "message": "Rate limit reached for model in organization: tokens per minute (TPM): Limit 200000, Used 199000, Requested 8000.",
+      "type": "rate_limit_error"
+    }
+  },
+  "requested_tokens": 100000,
+  "expected": {
+    "evidence_type": "rejected_other",
+    "verdict": "rate_limit",
+    "limit": null
+  }
+}

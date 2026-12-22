@@ -496,10 +496,18 @@ def _adopt_provider_context_limit(st: _Recovery, error_msg: str, old_ctx: int) -
     """Shrink context_length only when the provider reports the real limit; else keep
     the window and compress. Guessed probe tiers can turn a configured 1M window into
     256K/128K/64K. Returns the provider-reported limit, or ``None``."""
+    from agent.context_evidence import emit_error_evidence
     from agent.model_metadata import save_provider_context_length
 
     agent = st.agent
     compressor = agent.context_compressor
+    # Discovery layer only (RFC #174427 PR-A): record the structured evidence for
+    # this overflow error. The adoption decision below is unchanged.
+    try:
+        _request_tokens = st.request_tokens() if hasattr(st, "request_tokens") else 0
+        emit_error_evidence(agent, error_msg, requested_tokens=_request_tokens or None)
+    except Exception:  # pragma: no cover - evidence is additive only
+        logger.debug("context evidence emission failed", exc_info=True)
     new_ctx = get_context_length_from_provider_error(error_msg, old_ctx)
     if new_ctx is not None:
         agent._buffer_vprint(f"Context limit detected from API: {new_ctx:,} tokens (was {old_ctx:,})")

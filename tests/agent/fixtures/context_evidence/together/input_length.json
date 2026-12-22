@@ -1,0 +1,16 @@
+{
+  "name": "Together/Fireworks: maximum allowed input length",
+  "status": 400,
+  "body": {
+    "error": {
+      "message": "Input length 131393 exceeds the maximum allowed input length of 131040 tokens.",
+      "type": "invalid_request_error"
+    }
+  },
+  "requested_tokens": 131393,
+  "expected": {
+    "evidence_type": "explicit_overflow",
+    "verdict": "context_overflow",
+    "limit": 131040
+  }
+}

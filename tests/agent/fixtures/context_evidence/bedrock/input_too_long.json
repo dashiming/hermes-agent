@@ -1,0 +1,13 @@
+{
+  "name": "Bedrock: Input is too long for requested model",
+  "status": 400,
+  "body": {
+    "message": "ValidationException: Input is too long for requested model."
+  },
+  "requested_tokens": 300000,
+  "expected": {
+    "evidence_type": "implied_overflow",
+    "verdict": "context_overflow",
+    "limit": 300000
+  }
+}
