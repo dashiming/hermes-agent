@@ -21,7 +21,10 @@ from agent import model_metadata_http
 from agent.model_metadata_cache import (
     _write_context_cache, context_cache_key as _context_cache_key, context_cache_rows as _context_cache_rows, locked_context_cache, parse_context_limit_from_error, validate_cached_context_length,
 )
-from agent.context_default_record import mark_context_defaulted, mark_context_unconfirmed, records_context_defaults
+from agent.context_default_record import (
+    last_context_unconfirmed, mark_context_defaulted, mark_context_unconfirmed,
+    records_context_defaults, was_context_defaulted,
+)
 from agent.model_metadata_llamacpp import _apply_llamacpp_props, llamacpp_context
 from agent.model_metadata_memo_bounds import MEMO_LOCK, bound_codex_caches, remember_endpoint_models as _remember_endpoint_models, remember_local_probe
 from agent.process_transport import is_local_server as _is_local_server
@@ -271,15 +274,127 @@ _FALLBACK_WARNED: set = set()  # the fallback is never cached, so dedupe its war
 
 
 @model_metadata_http.offline_skip(lambda *_args: mark_context_defaulted())
-def _warn_context_length_fallback(model: str, base_url: str) -> None:
+def _warn_context_length_fallback(model: str, base_url: str, *, silent: bool = False) -> None:
     """Warn once per model+endpoint that detection failed and the hard default is used,
-    so small-context models (8K, 32K) don't silently get 256K and fail at the API."""
-    mark_context_defaulted()  # the "fallback" label reads this, not a re-derivation (agent.context_default_record)
-    key = (model, base_url or "")
-    if key not in _FALLBACK_WARNED:
-        _FALLBACK_WARNED.add(key)
-        logger.warning("Could not determine context length for model %r (base_url=%s) — falling back to %s tokens. "
-                       "Set model.context_length in config.yaml to override.", model, base_url or "default", f"{DEFAULT_FALLBACK_CONTEXT:,}")
+    so small-context models (8K, 32K) don't silently get 256K and fail at the API. ``silent`` marks
+    a default that stays internal to a caller's own pin advisory (a server-source probe that found
+    nothing); it must not warn at the user's terminal nor record the default as the route's."""
+    if not silent:
+        mark_context_defaulted()  # the "fallback" label reads this, not a re-derivation (agent.context_default_record)
+        key = (model, base_url or "")
+        if key not in _FALLBACK_WARNED:
+            _FALLBACK_WARNED.add(key)
+            logger.warning("Could not determine context length for model %r (base_url=%s) — falling back to %s tokens. "
+                           "Set model.context_length in config.yaml to override.", model, base_url or "default", f"{DEFAULT_FALLBACK_CONTEXT:,}")
+
+
+def _context_length_force(config: dict | None = None) -> bool:
+    """``model.context_length_force: true`` makes a stale context pin win over the endpoint-reported
+    window; the default (false) lets a server-reported window override the pin, advisory."""
+    try:
+        if config is None:
+            from hermes_cli.config import load_config
+            config = load_config()
+        return config.get("model", {}).get("context_length_force") is True
+    except Exception:
+        return False
+
+
+_PIN_OVERRIDE_WARNED: set = set()  # dedupe the pin-override advisory per (model, base_url, pin, detected)
+
+
+def _warn_pin_overridden(model: str, base_url: str, pin: int, detected: int) -> None:
+    key = (model, base_url, pin, detected)
+    if key not in _PIN_OVERRIDE_WARNED:
+        _PIN_OVERRIDE_WARNED.add(key)
+        logger.warning(
+            "Endpoint reports context length %s for model %r at %s, overriding the configured pin %s. "
+            "Set model.context_length_force: true in config.yaml to keep the pin.",
+            f"{detected:,}", model, base_url or "default", f"{pin:,}")
+
+
+def _detect_context_length_server_reported(model: str, base_url: str, api_key: str, provider: str,
+                                           custom_providers: list | None = None, *,
+                                           silent_fallback: bool = False,
+                                           allow_bedrock_probe: bool = False) -> Optional[int]:
+    """The window a SERVER reports for this route — persistent cache, endpoint /models probes,
+    local/Ollama probes, provider live catalogs — or None when nothing server-side answers.
+    Static catalogs (models.dev, OpenRouter metadata, DEFAULT_CONTEXT_LENGTHS, the 256K fallback)
+    never count: the pin advisory must not fire on a table guess. ``provider`` here is the config
+    provider (the chain's own steps 1/2/7/8 contract); step 5 infers the serving provider itself.
+    ``silent_fallback`` keeps a source whose own fallback fires inside an advisory lookup silent."""
+    from providers import get_provider_profile
+    endpoint_context = _endpoint_scoped_context_length(model, base_url)
+    if endpoint_context is not None:
+        return endpoint_context
+    profile = get_provider_profile(provider)
+    context = profile.get_model_context_length(model) if profile else None
+    if type(context) is int and context > 0:
+        return context
+    codex_route = _is_codex_route(provider, base_url, custom_providers)
+    if codex_route:
+        # A codex_responses route answers from the OAuth table (static), the account's live catalog
+        # (server-reported; needs this route's credential — step 0 has none) or the endpoint's own
+        # /models; without a probe the route has no server-reported value to yield to.
+        ctx, source = _resolve_codex_oauth_context_length_with_source(model)
+        if ctx and source == "live":
+            return ctx
+        return None
+    is_bedrock_context = _is_bedrock_context(base_url, provider)
+    # 1. Persistent cache (LM Studio / Codex routes excluded — see _skip_persistent_context_cache).
+    cached = get_cached_context_length(model, base_url, api_key=api_key) if base_url and not is_bedrock_context and not codex_route and not _skip_persistent_context_cache(base_url, provider) else None
+    validated = validate_cached_context_length(model, base_url, cached, api_key=api_key) if cached is not None else None
+    if validated is not None:
+        return validated
+    # 1b. AWS Bedrock. Must run BEFORE the custom-endpoint step: bedrock-runtime.* is not in
+    # _URL_TO_PROVIDER and would fail the /models probe into the default. The pin advisory counts
+    # only a provider-confirmed cache window — never the static table (128K default included),
+    # and never the padding probe (an explicit override must not probe).
+    ctx = None
+    if is_bedrock_context:
+        if allow_bedrock_probe:
+            ctx = _resolve_bedrock_context_length(model, base_url)
+        else:
+            confirmed = get_cached_context_length(model, base_url or "bedrock://", bedrock_confirmed=True)
+            ctx = confirmed if confirmed is not None and confirmed > 0 else None
+    if ctx is not None:
+        return ctx
+    if provider == "novita" or (base_url and base_url_host_matches(base_url, "api.novita.ai")):
+        ctx = _resolve_endpoint_context_length(model, base_url or "https://api.novita.ai/openai/v1", api_key=api_key)
+        if ctx is not None:
+            if base_url:
+                save_context_length(model, base_url, ctx)
+            return ctx
+    # 2. Live /models for truly custom endpoints. Known providers skip this: their /models may
+    # report a provider-imposed limit (e.g. 128k) rather than the window. The native
+    # openai-codex provider skips it too even on a proxy URL — step 5 runs its live catalog probe.
+    if _is_custom_endpoint(base_url) and not _is_known_provider_base_url(base_url) and (provider or "").strip().lower() != "openai-codex":
+        resolve = _resolve_custom_codex_route_context_length if codex_route else _resolve_custom_endpoint_context_length
+        try:
+            ctx = resolve(model, base_url, api_key, provider, silent_fallback=silent_fallback)
+        except Exception:  # a probe that cannot reach the server reports nothing; the caller's pin stands
+            return None
+        if model_metadata_http.is_offline() or was_context_defaulted(ctx, model, base_url) or last_context_unconfirmed():
+            return None  # the resolver defaulted (catalog name-match guess / 256K): not server-reported
+        return ctx
+    # 4. Anthropic /v1/models API (only for regular API keys, not OAuth)
+    if provider == "anthropic" or (base_url and base_url_hostname(base_url) == "api.anthropic.com"):
+        ctx = _query_anthropic_context_length(model, base_url or "https://api.anthropic.com", api_key)
+        if ctx:
+            return ctx
+    # 5. Provider-aware SERVER sources only — before the generic OR cache, since the same model
+    # has different limits per provider. models.dev is a static catalog and never counts.
+    effective_provider = provider
+    if base_url and (not effective_provider or effective_provider in {"openrouter", "custom"}):
+        effective_provider = _infer_provider_from_url(base_url) or effective_provider
+    with contextlib.suppress(Exception):  # the live catalog is a bonus source; miss → other rungs
+        from providers import get_provider_profile as _profile_for
+        profile = _profile_for(effective_provider) if effective_provider else None
+        if profile is not None and (ctx := model_metadata_http.offline_skip()(profile.live_context_length)(
+                model, api_key=api_key or "", base_url=base_url or "")):
+            return ctx
+    # 7. Local server: vLLM's ``--max-model-len`` beats the catalog.
+    return _probe_local_context_length(model, base_url, api_key, provider) if _is_local_server(base_url, provider) else None
 
 
 # Sessions, model switches and cron jobs reject models below this (too little working memory).
@@ -1959,7 +2074,8 @@ def _resolve_bedrock_context_length(model: str, base_url: str) -> Optional[int]:
 
 
 @model_metadata_http.offline_skip(lambda model, base_url, *_a: _catalog_or_fallback(model, base_url))
-def _resolve_custom_endpoint_context_length(model: str, base_url: str, api_key: str, provider: str) -> int:
+def _resolve_custom_endpoint_context_length(model: str, base_url: str, api_key: str, provider: str,
+                                            *, silent_fallback: bool = False) -> int:
     """Steps 2-3 for a truly custom endpoint: /models, local probes, Ollama /api/show, catalog, default."""
     context_length = _resolve_endpoint_context_length(model, base_url, api_key=api_key)
     if context_length is not None:
@@ -1977,10 +2093,10 @@ def _resolve_custom_endpoint_context_length(model: str, base_url: str, api_key: 
     # 3. Probe-down fallback after endpoint-specific detection failed
     logger.info("Could not detect context length for model %r at %s — defaulting to %s tokens (probe-down). "
                 "Set model.context_length in config.yaml to override.", model, base_url, f"{DEFAULT_FALLBACK_CONTEXT:,}")
-    return _catalog_or_fallback(model, base_url)
+    return _catalog_or_fallback(model, base_url, silent_fallback=silent_fallback)
 
 
-def _catalog_or_fallback(model: str, base_url: str) -> int:
+def _catalog_or_fallback(model: str, base_url: str, *, silent_fallback: bool = False) -> int:
     """Step 3b: the hardcoded catalog as a last resort (a proxied Anthropic gateway fails the probes but
     its model name still matches DEFAULT_CONTEXT_LENGTHS), else the warned 256K default."""
     hit = _longest_key_match(DEFAULT_CONTEXT_LENGTHS, model.lower())
@@ -1991,11 +2107,12 @@ def _catalog_or_fallback(model: str, base_url: str) -> int:
         (logger.debug if model_metadata_http.is_offline() else logger.info)(
             "Using hardcoded context length %s for model %r (custom endpoint, catalog match on %r)", f"{hit[1]:,}", model, hit[0])
         return hit[1]
-    _warn_context_length_fallback(model, base_url)  # same silent-256K bug class as the step-9 fallback
+    _warn_context_length_fallback(model, base_url, silent=silent_fallback)  # same silent-256K bug class as the step-9 fallback
     return DEFAULT_FALLBACK_CONTEXT
 
 
-def _resolve_custom_codex_route_context_length(model: str, base_url: str, api_key: str, provider: str) -> int:
+def _resolve_custom_codex_route_context_length(model: str, base_url: str, api_key: str, provider: str,
+                                               *, silent_fallback: bool = False) -> int:
     """Step 2 for a custom ``api_mode: codex_responses`` route — a Codex proxy on a generic URL.
     The Codex OAuth table (with the opted-in ``-900k`` bump) answers first: the proxy's own /models and the
     direct-API catalog advertise the 1.05M direct window Codex does not honour. Only a ``-900k`` variant asks
@@ -2014,7 +2131,7 @@ def _resolve_custom_codex_route_context_length(model: str, base_url: str, api_ke
     if ctx:
         logger.info("Using Codex OAuth context length %s for model %r (codex_responses route at %s)", f"{ctx:,}", model, base_url)
         return ctx
-    return _resolve_custom_endpoint_context_length(model, base_url, api_key, provider)
+    return _resolve_custom_endpoint_context_length(model, base_url, api_key, provider, silent_fallback=silent_fallback)
 
 
 @model_metadata_http.offline_skip()  # resolving the aggregator's runtime reads (and may refresh) credentials
@@ -2036,6 +2153,7 @@ def _resolve_moa_context_length(model: str, custom_providers: list | None) -> Op
             return get_model_context_length(
                 agg_model, base_url=rt.get("base_url", "") or "", api_key=rt.get("api_key", "") or "",
                 provider=rt.get("provider") or agg_provider, custom_providers=custom_providers,
+                _pin_advisory=False,  # a re-entry on the aggregator's own route: the pin check already ran
             )
     except Exception:
         logger.debug("MoA aggregator context-length resolution failed", exc_info=True)
@@ -2126,16 +2244,25 @@ def _resolve_provider_aware_context_length(model: str, base_url: str, api_key: s
 @records_context_defaults
 def get_model_context_length(
     model: str, base_url: str = "", api_key: str = "", config_context_length: int | None = None,
-    provider: str = "", custom_providers: list | None = None,
+    provider: str = "", custom_providers: list | None = None, _pin_advisory: bool = True,
 ) -> int:
     """Context length for a model. Resolution order: 0 config override / MoA aggregator /
     model_overrides / custom_providers / endpoint-scoped; 1 persistent cache (Nous, LM
     Studio, Codex OAuth bypass it) and Bedrock; 2-3 custom endpoints (/models, local
     probe, Ollama); 4 Anthropic /v1/models (API keys only); 5 provider-aware (profile live
     catalog, Nous, Codex OAuth, GMI, Ollama, OpenRouter live, models.dev); 6 OpenRouter for
-    unknown providers; 7 local server; 8 hardcoded defaults; 9 256K fallback."""
+    unknown providers; 7 local server; 8 hardcoded defaults; 9 256K fallback. A context PIN
+    (model_overrides / custom_providers / the argument, whatever ``config_context_length``
+    holds) yields to a server-reported window with one advisory warning, unless
+    ``model.context_length_force: true``; ``_pin_advisory=False`` skips the check (the pin
+    path itself calling this helper)."""
     # 0. Explicit config override — user knows best
-    if isinstance(config_context_length, int) and config_context_length > 0:
+    if isinstance(config_context_length, int) and not isinstance(config_context_length, bool) and config_context_length > 0:
+        if _pin_advisory and not _context_length_force():
+            detected = _detect_context_length_server_reported(model, base_url, api_key, provider, custom_providers, silent_fallback=True)
+            if detected is not None and detected != config_context_length:
+                _warn_pin_overridden(model, base_url, config_context_length, detected)
+                return detected
         return config_context_length
     if (provider or "").strip().lower() == "moa":
         ctx = _resolve_moa_context_length(model, custom_providers)
@@ -2143,6 +2270,11 @@ def get_model_context_length(
             return ctx
     ctx = _config_override_context_length(model, base_url, provider, custom_providers)
     if ctx is not None:
+        if _pin_advisory and not _context_length_force():
+            detected = _detect_context_length_server_reported(model, base_url, api_key, provider, custom_providers, silent_fallback=True)
+            if detected is not None and detected != ctx:
+                _warn_pin_overridden(model, base_url, ctx, detected)
+                return detected
         return ctx
     # Malformed URLs (unmatched IPv6 bracket) make urllib.parse raise; treat them as unknown so
     # the inference layer reports the configuration error itself.

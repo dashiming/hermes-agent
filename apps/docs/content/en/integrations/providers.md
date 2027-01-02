@@ -1315,7 +1315,7 @@ Set `context_length` when auto-detection gets the window size wrong.
 
 Hermes uses a multi-source resolution chain to detect the correct context window for your model and provider:
 
-1. **Config override** — `model.context_length` in config.yaml (highest priority). This is an explicit **pin**: it always wins over provider metadata, so Hermes labels it `(pinned)` wherever the window is shown (welcome banner, `/model`, `/usage`, the status bar) and logs one warning at startup when the pin disagrees with the window the provider is known to advertise. The pin is dropped automatically when you switch model, provider or base URL.
+1. **Config override** — `model.context_length` in config.yaml (highest priority). This is an explicit **pin**: it wins over provider metadata, so Hermes labels it `(pinned)` wherever the window is shown (welcome banner, `/model`, `/usage`, the status bar) and logs one warning at startup when the pin disagrees with the window the provider is known to advertise. The pin is dropped automatically when you switch model, provider or base URL. One exception: when the endpoint itself reports a different window (its `/models` `max_model_len`, a local probe, Ollama `/api/show`, or the provider's live catalog), the server-reported value **overrides the pin** with one warning — a stale pin (say 262144 left over from an older model) would otherwise force unnecessary compression. Set `model.context_length_force: true` to make the pin win unconditionally, or remove the pin to follow the server.
 2. **Custom provider per-model** — `providers.<name>.models.<id>.context_length`
 3. **Persistent cache** — previously discovered values (survives restarts)
 4. **Endpoint `/models`** — queries your server's API (local/custom endpoints)

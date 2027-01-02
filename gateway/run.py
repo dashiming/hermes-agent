@@ -2188,7 +2188,9 @@ def _resolve_gateway_model_context(
         custom_providers=custom_providers)
     fell_through = is_fallback_context_length(  # Bedrock's static 128K or the generic 256K, unknown model
         context_length, model=str(resolved_model), provider=provider or "", base_url=base_url or "")
-    context_source = ("config" if config_context_length is not None
+    # A pin the resolver overrode with the endpoint-reported window is a detected window, not config.
+    pin_used = config_context_length is not None and context_length == config_context_length
+    context_source = ("config" if pin_used
                       else "default" if fell_through else "detected")
     return _GatewayModelContext(
         model=resolved_model, provider=provider or "", base_url=base_url or "",

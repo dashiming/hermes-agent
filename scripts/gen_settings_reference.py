@@ -47,10 +47,10 @@ FLAGS: dict[str, str] = {
 
 # Fields of the ``model:`` section. DEFAULT_CONFIG ships it as an empty string, so its walk cannot see them.
 MODEL_FIELDS = (
-    "aliases", "api_key", "api_mode", "auth_mode", "base_url", "codex_bin", "context_length", "default",
-    "default_headers", "entra", "extra_headers", "key_env", "lmstudio_load_mode", "ollama_num_ctx", "openai_runtime",
-    "persist_switch_by_default", "provider", "reasoning_efforts", "streaming", "supports_vision",
-    "switch_context_confirm_tokens")
+    "aliases", "api_key", "api_mode", "auth_mode", "base_url", "codex_bin", "context_length",
+    "context_length_force", "default", "default_headers", "entra", "extra_headers", "key_env",
+    "lmstudio_load_mode", "ollama_num_ctx", "openai_runtime", "persist_switch_by_default",
+    "provider", "reasoning_efforts", "streaming", "supports_vision", "switch_context_confirm_tokens")
 
 # The gateway applies config.yaml at startup, then reloads .env on each turn.
 _RELOADED = "a value in `.env` wins again after the gateway's first message, unless it serves several profiles"

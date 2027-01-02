@@ -483,18 +483,22 @@ def advertised_context_length(model: str, base_url: str = "", api_key: object = 
     return hit[1] if hit else None
 
 
-def warn_once_on_pin_disagreement(model: str, base_url: str, config_context_length, api_key: object = "") -> bool:
+def warn_once_on_pin_disagreement(model: str, base_url: str, config_context_length, api_key: object = "",
+                                  *, force: bool = False) -> bool:
     """Log ONE warning per (model, pin) when ``model.context_length`` disagrees with the
-    advertised window. Returns True when the warning fired (the pin still wins)."""
-    if not is_context_pinned(config_context_length, config_context_length):
+    advertised window. Returns True when the warning fired. The warning names the effective
+    outcome: the pin wins unless ``force`` (``model.context_length_force: true``) — a stale pin
+    yields to the server-reported window in the resolver, which warns on its own."""
+    if not is_context_pinned(config_context_length, config_context_length) or force:
         return False
     advertised, key = advertised_context_length(model, base_url, api_key=api_key), (str(model), int(config_context_length))
     if not advertised or advertised == config_context_length or key in _warned_pins:
         return False
     _warned_pins.add(key)
     logger.warning(
-        "model.context_length pins %s at %s tokens but the provider advertises %s; the pin wins. "
-        "Remove model.context_length from config.yaml to use the advertised window.",
+        "model.context_length pins %s at %s tokens but the provider advertises %s; the pin wins "
+        "unless the endpoint itself reports the window, which overrides it. Set "
+        "model.context_length_force: true in config.yaml to keep the pin unconditionally.",
         model, f"{config_context_length:,}", f"{advertised:,}",
     )
     return True

@@ -1615,6 +1615,7 @@ Hermes also reads these. No value ships for them: each part of Hermes that uses 
 | `model.base_url` | no default |  |  | [Hermes Agent Configuration](../user-guide/configuration.mdx) |
 | `model.codex_bin` | no default |  |  | [Codex App-Server Runtime (optional)](../user-guide/features/codex-app-server-runtime.md) |
 | `model.context_length` | no default |  |  | [Hermes Agent Configuration](../user-guide/configuration.mdx) |
+| `model.context_length_force` | no default |  |  | [LLM and Model Providers](../integrations/providers.md) |
 | `model.default` | no default |  | `--model` | [Configuring Models](../user-guide/configuring-models.md) |
 | `model.default_headers` | no default |  |  | [Model provider profile](../developer-guide/plugins/sdk/provider-profile.md) |
 | `model.entra` | no default |  |  | [Microsoft Foundry](../guides/azure-foundry.md) |
